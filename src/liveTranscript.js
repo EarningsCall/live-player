@@ -1,0 +1,133 @@
+// Follow the live transcript of a call. No dependencies: copy this file into your own app.
+//
+//   const stop = followLiveTranscript(event.live_transcript, (transcript) => render(transcript))
+//
+// `event` is one of the events that GET https://api.earningscall.dev/live returns.
+//
+// New text arrives about every 6 seconds. There are two ways to get it, and this uses both:
+//   - Polling: GET poll_url?cursor=N returns everything from segment N on. It always works.
+//   - WebSocket: the server sends each segment as soon as it is ready. It is faster, but a
+//     message can get lost, so we keep polling slowly to fill any gap.
+
+const POLL_MS = 3_000
+const POLL_WHILE_PUSHING_MS = 15_000
+const RECONNECT_MS = 5_000
+
+export const EMPTY_TRANSCRIPT = {
+  status: 'waiting', // then 'active', and 'ended' or 'failed' when the call is over
+  streamStartedAt: null, // when the audio stream began, in seconds since 1970
+  speakers: {}, // { "1": { name: "Tim Cook", title: "CEO" } }
+  segments: [], // [{ segment_index: 0, words: [{ w: "Good", start: 1.2, end: 1.4, speaker: 1 }] }]
+  lastMessage: null,
+}
+
+export const isOver = (transcript) => transcript.status === 'ended' || transcript.status === 'failed'
+
+/** Add one message to the transcript. Polling and the WebSocket send the same shape. */
+export function addMessage(transcript, message) {
+  // By number, because a segment can arrive twice, late, or again with better words.
+  const segments = new Map(transcript.segments.map((segment) => [segment.segment_index, segment]))
+  message.segments.forEach((segment) => segments.set(segment.segment_index, segment))
+
+  return {
+    status: isOver(transcript) ? transcript.status : message.status,
+    streamStartedAt: message.stream_started_at ?? transcript.streamStartedAt,
+    // Always the full list, so replace the old one. A name can appear after the person has
+    // started to speak, and it can change.
+    speakers: message.speakers ?? {},
+    segments: [...segments.values()].sort((a, b) => a.segment_index - b.segment_index),
+    lastMessage: message,
+  }
+}
+
+/** The first segment we don't have yet. Asking for it also fills any gap. */
+export function nextCursor(transcript) {
+  const gap = transcript.segments.findIndex((segment, position) => segment.segment_index !== position)
+  return gap === -1 ? transcript.segments.length : gap
+}
+
+/**
+ * Calls `onChange(transcript, connection)` whenever something changes. `connection` is 'push',
+ * 'polling' or 'offline'. Returns a function that stops everything.
+ */
+export function followLiveTranscript(links, onChange) {
+  let transcript = EMPTY_TRANSCRIPT
+  let pushing = false
+  let offline = false
+  let stopped = false
+  let socket
+  let pollTimer
+  let reconnectTimer
+
+  const report = () => onChange(transcript, offline ? 'offline' : pushing ? 'push' : 'polling')
+
+  const receive = (message) => {
+    offline = false
+    transcript = addMessage(transcript, message)
+    report()
+  }
+
+  const pollIn = (milliseconds) => {
+    clearTimeout(pollTimer)
+    if (!stopped) pollTimer = setTimeout(poll, milliseconds)
+  }
+
+  const poll = async () => {
+    try {
+      const response = await fetch(`${links.poll_url}?cursor=${nextCursor(transcript)}`)
+      // 404 means the call is connected but nobody has spoken yet.
+      if (!response.ok && response.status !== 404) throw new Error(`HTTP ${response.status}`)
+      const message = response.ok ? await response.json() : null
+      if (stopped) return
+      offline = false
+      if (message) receive(message)
+      else report()
+      // Only a poll may finish the call: its answer has every segment we were missing.
+      if (message && isOver(transcript)) return stop()
+    } catch (error) {
+      if (stopped) return
+      console.warn('Could not get the live transcript. Trying again.', error)
+      offline = true
+      report()
+    }
+    pollIn(pushing && !offline ? POLL_WHILE_PUSHING_MS : POLL_MS)
+  }
+
+  const connect = () => {
+    socket = new WebSocket(links.websocket_url)
+    socket.onopen = () => {
+      socket.send(JSON.stringify({ action: links.websocket_action, op: 'subscribe', token: links.token }))
+    }
+    socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data)
+      if (message.segments) {
+        receive(message)
+        if (isOver(transcript)) pollIn(0)
+      } else if (message.subscribed) {
+        // `push` says if segments will really be sent. If not, we just keep polling.
+        pushing = message.push
+        pollIn(0) // get what was said between our last poll and now
+      } else if (message.status === 'error') {
+        socket.close() // too early: the call has no transcript yet. onclose tries again.
+      }
+    }
+    // Normal on a long call: the server closes every connection after 2 hours.
+    socket.onclose = () => {
+      if (stopped) return
+      pushing = false
+      pollIn(0)
+      reconnectTimer = setTimeout(connect, RECONNECT_MS)
+    }
+  }
+
+  const stop = () => {
+    stopped = true
+    clearTimeout(pollTimer)
+    clearTimeout(reconnectTimer)
+    socket.close()
+  }
+
+  connect()
+  poll()
+  return stop
+}
