@@ -52,11 +52,10 @@ const follow = () => {
   return seen
 }
 
-test('segments can arrive twice, in any order, and be corrected', () => {
+test('segments can arrive twice, and in any order', () => {
   let transcript = addMessage(EMPTY_TRANSCRIPT, message([segment(1), segment(0)]))
-  transcript = addMessage(transcript, message([segment(1, 'better')]))
-  assert.deepEqual(indexes(transcript), [0, 1])
-  assert.equal(transcript.segments[1].words[0].w, 'better')
+  transcript = addMessage(transcript, message([segment(1)]))
+  assert.deepEqual(transcript.segments, [segment(0), segment(1)])
 })
 
 test('a new list of names replaces the old one', () => {
@@ -180,6 +179,32 @@ test('when the call ends, gets the last segments and then stops', async () => {
   await wait(60_000)
   assert.equal(server.cursors.length, polls)
   assert.equal(sockets.length, 1)
+})
+
+test('an answer from before the end does not stop it before the last segments', async () => {
+  const seen = follow()
+  await settle()
+  sockets[0].receive({ subscribed: true, push: true, status: 'active', next_cursor: 0 })
+  await wait(0)
+
+  // A poll leaves while the call is live, and its answer is slow.
+  const answerNow = globalThis.fetch
+  let answerSlowPoll
+  globalThis.fetch = () => new Promise((resolve) => { answerSlowPoll = resolve })
+  await wait(15_000)
+  globalThis.fetch = answerNow
+
+  // The call ends first, and only then the old answer arrives.
+  Object.assign(server, { segments: [segment(0), segment(1)], status: 'ended' })
+  sockets[0].receive(message([], { status: 'ended' }))
+  answerSlowPoll({ ok: true, status: 200, json: async () => message([segment(0)]) })
+  await settle()
+  await wait(3_000)
+  assert.deepEqual(indexes(seen.transcript), [0, 1])
+
+  const polls = server.cursors.length
+  await wait(60_000)
+  assert.equal(server.cursors.length, polls)
 })
 
 test('the demo sends names only once they were known', () => {

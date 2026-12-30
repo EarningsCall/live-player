@@ -14,6 +14,7 @@ const TEXT_DELAY_SECONDS = 2
 // ...while the listener hears the audio about 18 seconds late, because the player keeps a buffer.
 // So on a live call, the text is ahead of the sound.
 const AUDIO_DELAY_SECONDS = 18
+const RETRY_MS = 3_000
 
 // The call in the demo stream, in the format of GET /live.
 export const DEMO_EVENT = {
@@ -57,23 +58,26 @@ export function followDemoTranscript(onChange) {
   }
 
   const canceled = new AbortController()
-  fetch(`${import.meta.env.BASE_URL}demo/live-transcript.json`, { signal: canceled.signal })
-    .then((response) => {
+  const load = async () => {
+    try {
+      const url = `${import.meta.env.BASE_URL}demo/live-transcript.json`
+      const response = await fetch(url, { signal: canceled.signal })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      return response.json()
-    })
-    .then((recording) => {
+      const recording = await response.json()
       replay(recording)
       timer = setInterval(() => replay(recording), 500)
-    })
-    .catch((error) => {
+    } catch (error) {
       if (canceled.signal.aborted) return
-      console.error('Could not load the demo transcript', error)
+      console.warn('Could not load the demo transcript. Trying again.', error)
       onChange(transcript, 'offline')
-    })
+      timer = setTimeout(load, RETRY_MS)
+    }
+  }
+  load()
 
   return () => {
     canceled.abort()
+    clearTimeout(timer)
     clearInterval(timer)
   }
 }

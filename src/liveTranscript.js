@@ -25,7 +25,7 @@ export const isOver = (transcript) => transcript.status === 'ended' || transcrip
 
 /** Add one message to the transcript. Polling and the WebSocket send the same shape. */
 export function addMessage(transcript, message) {
-  // By number, because a segment can arrive twice, late, or again with better words.
+  // By number, because a segment can arrive twice, or late.
   const segments = new Map(transcript.segments.map((segment) => [segment.segment_index, segment]))
   message.segments.forEach((segment) => segments.set(segment.segment_index, segment))
 
@@ -82,15 +82,17 @@ export function followLiveTranscript(links, onChange) {
       offline = false
       if (message) receive(message)
       else report()
-      // Only a poll may finish the call: its answer has every segment we were missing.
-      if (message && isOver(transcript)) return stop()
+      // Stop only when a poll itself says that the call is over: that answer has every segment we
+      // were missing. An older answer can arrive after the WebSocket has already said so.
+      if (message && isOver(message)) return stop()
     } catch (error) {
       if (stopped) return
       console.warn('Could not get the live transcript. Trying again.', error)
       offline = true
       report()
     }
-    pollIn(pushing && !offline ? POLL_WHILE_PUSHING_MS : POLL_MS)
+    const pushIsEnough = pushing && !offline && !isOver(transcript)
+    pollIn(pushIsEnough ? POLL_WHILE_PUSHING_MS : POLL_MS)
   }
 
   const connect = () => {

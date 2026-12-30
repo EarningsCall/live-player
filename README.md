@@ -34,6 +34,7 @@ import { followLiveTranscript } from './liveTranscript.js'
 const response = await fetch('https://api.earningscall.dev/live', { headers: { 'x-api-key': API_KEY } })
 const { events } = await response.json()
 const event = events.find((candidate) => candidate.live_transcript) // null when a call has no transcript
+if (!event) throw new Error('No call with a transcript is live now')
 
 const stop = followLiveTranscript(event.live_transcript, (transcript) => {
   for (const { words } of transcript.segments) {
@@ -129,8 +130,11 @@ seconds. To find the word being heard, use the clock time that is written into t
 With [hls.js](https://github.com/video-dev/hls.js):
 
 ```js
-const heard = hls.playingDate.getTime() / 1000 - transcript.streamStartedAt
-const isNow = word.start <= heard && heard < word.end
+// Both are null until the audio has started.
+if (hls.playingDate && transcript.streamStartedAt !== null) {
+  const heard = hls.playingDate.getTime() / 1000 - transcript.streamStartedAt
+  const isNow = word.start <= heard && heard < word.end
+}
 ```
 
 Don't use the player's `currentTime` on a live call. It starts near 0 for a listener who joins in
