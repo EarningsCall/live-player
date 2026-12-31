@@ -1,384 +1,195 @@
-# Live Earnings Stream Player
+# Live earnings calls: audio and transcript
 
-A React application demonstrating how to integrate with live earnings call streaming using HLS (HTTP Live Streaming) protocol. This app fetches live earnings events from an API and allows users to select and stream earnings calls in real-time.
+An example web app for the [EarningsCall API](https://earningscall.biz/docs). It plays a live
+earnings call and shows the transcript as people speak, with the name of each speaker.
 
-## 🚀 Live Demo
+**[Open the demo](https://earningscall.github.io/live-player/)**. It works at any time, and shows how
+it works while you use it:
 
-**[View Live Demo →](https://earningscall.github.io/live-player/)**
+- **Labels** say which API call or field is behind each part of the page.
+- **API calls** lists every request that the page sends to the API. Click one to see the full answer.
+  A program that you run in the editor prints its own output, and its requests are not in the list.
+- **Code** under each part is the code that is running, cut from the files in this repo.
+- **Drop the connection** shows how the transcript catches up without losing a word.
+- **Change the code and run it** lets you try your own changes in the page.
 
-Try the live application to see HLS streaming in action with real earnings call events.
+| Mode | What it does | API key |
+|---|---|---|
+| Demo call | Follows a past call that our API plays as if it were live, at any time | `demo` |
+| Live calls | Lists the calls that are live now, and follows the one you choose | Your own |
 
-## Features
+![A call in the demo, with the API calls listed on the right](docs/demo.png)
 
-- **Live Event Discovery**: Fetches current earnings calls from the EarningsCall API
-- **Event Selection**: Browse and select from available live earnings events
-- **Real-time HLS Streaming**: Stream selected earnings calls using HLS.js
-- **Connection Management**: Monitor connection status (Disconnected, Connecting, Connected, Error)
-- **Playback Controls**: Play/Pause and volume control
-- **Automatic Error Recovery**: Handles network and media errors gracefully
-- **Event Details**: Displays company information, ticker, quarter, and event date
-- **Auto-refresh**: Event list refreshes every 60 seconds
-- **Modern UI**: Clean, responsive interface with status indicators
-- **Cross-browser Support**: Works on modern browsers including Safari with native HLS
+## Run it on your computer
 
-## API Integration
+You need Node.js 20 or later.
 
-This application integrates with the EarningsCall API to fetch live events:
-
-**API Endpoint**: `https://prod.earningscall.dev/live-events?apikey=demo`
-
-**Response Format**:
-```json
-{
-  "events": [
-    {
-      "exchange": "NASDAQ",
-      "symbol": "AAPL",
-      "year": 2024,
-      "quarter": 4,
-      "companyName": "Apple Inc.",
-      "eventDate": "2024-11-01T17:00:00Z",
-      "streamingUrl": "https://earningscall.biz/live-demo/dynamic-playlist/playlist.m3u8"
-    }
-  ],
-  "count": 1
-}
-```
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js 16+ and npm
-
-### Installation
-
-1. Clone the repository:
 ```bash
-git clone https://github.com/yourusername/live-player.git
+git clone https://github.com/EarningsCall/live-player.git
 cd live-player
-```
-
-2. Install dependencies:
-```bash
 npm install
-```
-
-3. Start the development server:
-```bash
 npm run dev
 ```
 
-4. Open your browser to `http://localhost:5173`
+Then open http://localhost:5173/live-player/.
 
-### Build for Production
+## Add a live transcript to your own app
 
-```bash
-npm run build
-```
+Copy [`src/liveTranscript.js`](src/liveTranscript.js). It has no dependencies.
 
-The built files will be in the `dist` directory.
+```js
+import { followLiveTranscript } from './liveTranscript.js'
 
-## Integration Guide
+const API_KEY = 'demo' // works at any time, with one call that is always live
 
-### Fetching Live Events
+const response = await fetch('https://api.earningscall.dev/v4/live', { headers: { 'x-api-key': API_KEY } })
+const { events } = await response.json()
+const event = events.find((candidate) => candidate.live_transcript)
+if (!event) throw new Error('No call is live now')
 
-#### 1. Create an EventList Component
-
-```jsx
-import { useEffect, useState } from 'react'
-
-const API_URL = 'https://prod.earningscall.dev/live-events?apikey=demo'
-
-function EventList({ onSelectEvent }) {
-  const [events, setEvents] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
-
-  useEffect(() => {
-    fetchEvents()
-    // Refresh events every 60 seconds
-    const interval = setInterval(fetchEvents, 60000)
-    return () => clearInterval(interval)
-  }, [])
-
-  const fetchEvents = async () => {
-    try {
-      setLoading(true)
-      const response = await fetch(API_URL)
-      const data = await response.json()
-      setEvents(data.events || [])
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setLoading(false)
-    }
+let next = 0 // the first segment that is not printed yet
+const stop = followLiveTranscript(event.live_transcript, (transcript) => {
+  const nameOf = (number) => transcript.speakers[number]?.name ?? (number ? `Speaker ${number}` : 'Unknown speaker')
+  // `transcript` is everything said so far, so print only the segments that are new.
+  for (const { segment_index, words } of transcript.segments.slice(next)) {
+    if (segment_index !== next) break // One is missing. It comes with a later answer.
+    next += 1
+    const lines = []
+    words.forEach(({ w, speaker }, index) => {
+      // Start a new line when the speaker changes, which can be in the middle of a segment.
+      if (index === 0 || speaker !== words[index - 1].speaker) lines.push(`${nameOf(speaker)}:`)
+      lines[lines.length - 1] += ` ${w}`
+    })
+    lines.forEach((line) => console.log(line))
   }
-
-  return (
-    <div>
-      {events.map((event) => (
-        <div key={event.symbol} onClick={() => onSelectEvent(event)}>
-          <h3>{event.companyName}</h3>
-          <p>{event.exchange}:{event.symbol} - Q{event.quarter} {event.year}</p>
-        </div>
-      ))}
-    </div>
-  )
-}
-```
-
-#### 2. Manage Event Selection in App Component
-
-```jsx
-import { useState } from 'react'
-import EventList from './EventList'
-import StreamPlayer from './StreamPlayer'
-
-function App() {
-  const [selectedEvent, setSelectedEvent] = useState(null)
-
-  return (
-    <div>
-      <EventList onSelectEvent={setSelectedEvent} />
-      <StreamPlayer
-        event={selectedEvent}
-        streamUrl={selectedEvent?.streamingUrl}
-      />
-    </div>
-  )
-}
-```
-
-### Basic HLS Integration
-
-Here's how to integrate HLS streaming in your React application:
-
-#### 1. Install HLS.js
-
-```bash
-npm install hls.js
-```
-
-#### 2. Create a Stream Player Component
-
-```jsx
-import { useEffect, useRef, useState } from 'react'
-import Hls from 'hls.js'
-
-function StreamPlayer({ streamUrl }) {
-  const videoRef = useRef(null)
-  const hlsRef = useRef(null)
-
-  useEffect(() => {
-    const video = videoRef.current
-
-    if (Hls.isSupported()) {
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-        backBufferLength: 90
-      })
-
-      hls.loadSource(streamUrl)
-      hls.attachMedia(video)
-
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        video.play()
-      })
-
-      hls.on(Hls.Events.ERROR, (event, data) => {
-        if (data.fatal) {
-          switch (data.type) {
-            case Hls.ErrorTypes.NETWORK_ERROR:
-              hls.startLoad()
-              break
-            case Hls.ErrorTypes.MEDIA_ERROR:
-              hls.recoverMediaError()
-              break
-            default:
-              hls.destroy()
-              break
-          }
-        }
-      })
-
-      hlsRef.current = hls
-
-      return () => {
-        hls.destroy()
-      }
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      // Safari native HLS support
-      video.src = streamUrl
-      video.play()
-    }
-  }, [streamUrl])
-
-  return <video ref={videoRef} controls />
-}
-```
-
-#### 3. Use the Component
-
-```jsx
-function App() {
-  return (
-    <StreamPlayer
-      streamUrl="https://earningscall.biz/live-demo/dynamic-playlist/playlist.m3u8"
-    />
-  )
-}
-```
-
-## Key Concepts
-
-### HLS (HTTP Live Streaming)
-
-HLS is an adaptive streaming protocol developed by Apple. It works by breaking the stream into small HTTP-based file segments and serving them via a playlist file (M3U8).
-
-### HLS.js Configuration
-
-Important configuration options:
-
-- `enableWorker`: Offloads processing to a web worker for better performance
-- `lowLatencyMode`: Reduces latency for live streams
-- `backBufferLength`: How much buffer to keep (seconds)
-
-### Error Handling
-
-The example handles three types of errors:
-
-1. **Network Errors**: Attempts to reload the stream
-2. **Media Errors**: Attempts to recover the media pipeline
-3. **Fatal Errors**: Destroys the HLS instance and requires reconnection
-
-### Browser Compatibility
-
-- **Modern Browsers**: Uses HLS.js for playback
-- **Safari**: Uses native HLS support built into the browser
-
-## Project Structure
-
-```
-live-player/
-├── src/
-│   ├── App.jsx              # Main app component with event selection state
-│   ├── EventList.jsx        # Fetches and displays live events
-│   ├── StreamPlayer.jsx     # HLS stream player with controls
-│   ├── main.jsx            # React entry point
-│   └── index.css           # Global styles
-├── index.html              # HTML template
-├── vite.config.js          # Vite configuration
-└── package.json            # Dependencies and scripts
-```
-
-## Customization
-
-### Change API Endpoint
-
-Edit the `API_URL` constant in `src/EventList.jsx` to use your own API:
-
-```jsx
-const API_URL = 'YOUR_API_ENDPOINT_HERE'
-```
-
-The API should return a response in this format:
-```json
-{
-  "events": [
-    {
-      "exchange": "string",
-      "symbol": "string",
-      "year": number,
-      "quarter": number,
-      "companyName": "string",
-      "eventDate": "ISO 8601 date string",
-      "streamingUrl": "HLS stream URL"
-    }
-  ],
-  "count": number
-}
-```
-
-### Use a Direct Stream URL (Skip API)
-
-If you want to stream a specific URL without the event list, modify `src/App.jsx`:
-
-```jsx
-function App() {
-  const event = {
-    symbol: 'DEMO',
-    companyName: 'Demo Company',
-    exchange: 'NASDAQ',
-    quarter: 1,
-    year: 2024,
-    eventDate: new Date().toISOString(),
-  }
-
-  return <StreamPlayer event={event} streamUrl="YOUR_STREAM_URL_HERE" />
-}
-```
-
-### Styling
-
-The component uses inline styles for simplicity. You can extract these to CSS modules or styled-components:
-
-```jsx
-// Current approach
-<div style={styles.container}>
-
-// Alternative with CSS modules
-import styles from './StreamPlayer.module.css'
-<div className={styles.container}>
-```
-
-### Additional Controls
-
-Add more controls by extending the component:
-
-```jsx
-// Speed control
-<select onChange={(e) => video.currentTime = e.target.value}>
-  <option value="0.5">0.5x</option>
-  <option value="1">1x</option>
-  <option value="1.5">1.5x</option>
-</select>
-
-// Quality selection
-hls.on(Hls.Events.MANIFEST_PARSED, () => {
-  const levels = hls.levels
-  // Display quality options
 })
 ```
 
-## Troubleshooting
+To run this example: `node examples/print-transcript.js`. It needs Node.js 22 or later, which has
+`WebSocket` built in.
 
-### Stream won't play
+**Keep your API key on your server.** Anyone can read a key that is inside a public web page. Let
+your server call `/live`, and send only the links to the browser. The links need no key.
+[`examples/server.mjs`](examples/server.mjs) is a small server that does this.
 
-- Check that the stream URL is accessible
-- Verify CORS headers allow your domain
-- Check browser console for specific errors
+## How the live transcript works
 
-### High latency
+> The live transcript is experimental, and its format may change.
 
-- Reduce `backBufferLength` in HLS.js config
-- Enable `lowLatencyMode`
-- Consider using LL-HLS if supported by your stream
+### 1. Find a live call
 
-### Buffering issues
+`GET https://api.earningscall.dev/v4/live` lists the calls that are live now. Each one has these links:
 
-- Increase `backBufferLength` for more stable playback
-- Check network connection quality
-- Verify stream bitrate matches connection speed
+```json
+{
+  "symbol": "AAPL",
+  "streaming_url": "https://earningscall.biz/live/{token}/playlist.m3u8",
+  "live_transcript": {
+    "token": "{token}",
+    "poll_url": "https://earningscall.biz/a3/live-transcript/{token}",
+    "websocket_url": "wss://earningscall.biz/websocket",
+    "websocket_action": "live-transcript"
+  }
+}
+```
 
-## Resources
+### 2. Get the text
 
-- [HLS.js Documentation](https://github.com/video-dev/hls.js/)
-- [HLS Protocol Specification](https://datatracker.ietf.org/doc/html/rfc8216)
-- [React Documentation](https://react.dev/)
-- [Vite Documentation](https://vitejs.dev/)
+The text comes in segments of 6 seconds. `GET {poll_url}?cursor=0` returns everything so far:
+
+```json
+{
+  "status": "active",
+  "next_cursor": 2,
+  "stream_started_at": 1798637873.889,
+  "speakers": { "1": { "name": "Tim Cook", "title": "Chief Executive Officer" } },
+  "segments": [
+    { "segment_index": 0, "words": [{ "w": "Thank", "start": 1.2, "end": 1.44, "speaker": 1 }] },
+    { "segment_index": 1, "words": [] }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `status` | `active`, then `ended` or `failed`. Nothing new comes after those two. |
+| `next_cursor` | Send this as `cursor` next time, to get only what is new |
+| `stream_started_at` | When the audio stream began, in seconds since 1970. It can be `null`. |
+| `speakers` | Who each speaker number is. Always the full list, so replace the one you have. |
+| `words[].start`, `words[].end` | Seconds from the start of the stream |
+| `words[].speaker` | The number of the person who said the word. It is left out when it is not known. |
+
+A `404` means that there is no transcript:
+
+- **At the start of a call** that is normal. Nobody has spoken yet, so try again after a few seconds.
+- **If it lasts for minutes,** the call may never have one. Some calls have these links and only audio.
+- **After you have received text,** the transcript is gone. This happens when a call is recorded
+  again: `/live` then has new links for it.
+
+**Names come from software that listens to the call, and it makes mistakes.** A person is "Speaker 3"
+until the call makes clear who they are, usually when somebody introduces them. A name can also
+change later. That is why the app looks up the name each time it draws a word.
+
+The demo call has the same kind of mistakes, with one exception: we corrected the spelling of
+people's and firms' names by hand. On a live call, expect some names to be misspelled.
+
+### 3. Get it faster with a WebSocket
+
+Polling is enough for many apps. To get each segment as soon as it is ready, connect to
+`websocket_url` and send:
+
+```json
+{ "action": "live-transcript", "op": "subscribe", "token": "{token}" }
+```
+
+Each message then has the same format as the answer to a poll. Four things to know, all handled in
+`src/liveTranscript.js`:
+
+- **The first answer says if the server will send segments.** If `push` is `false`, keep polling.
+- **A message can get lost.** Look for gaps in `segment_index`, and get what is missing by polling.
+- **A segment can arrive twice, or late.** Store segments by `segment_index`.
+- **The server closes every connection after 2 hours.** Connect again, and poll once to catch up.
+
+### 4. Highlight the word being heard
+
+The text arrives before the listener hears it, because an audio player keeps a buffer of about 18
+seconds. To find the word being heard, use the clock time that is written into the audio stream.
+With [hls.js](https://github.com/video-dev/hls.js):
+
+```js
+// Both are null until the audio has started.
+if (hls.playingDate && transcript.streamStartedAt !== null) {
+  const heard = hls.playingDate.getTime() / 1000 - transcript.streamStartedAt
+  const isNow = word.start <= heard && heard < word.end
+}
+```
+
+Don't use the player's `currentTime` on a live call. It starts near 0 for a listener who joins in
+the middle.
+
+## The code
+
+| File | What it does |
+|---|---|
+| `src/liveTranscript.js` | Follows a live transcript: polling, WebSocket, gaps and reconnecting |
+| `src/api.js` | Gets the calls that are live now |
+| `src/blocks.js` | Turns segments into paragraphs |
+| `src/TranscriptPanel.jsx` | Shows the transcript and the speakers |
+| `src/StreamPlayer.jsx` | Plays the audio with hls.js, and knows which moment is being heard |
+| `src/EventList.jsx` | Shows the calls to choose from |
+| `examples/` | A program that prints a transcript, and a server that keeps your API key |
+| `src/teach/` | The labels, the list of API calls, the code editor and the tour. You don't need these in your app. |
+| `snippets.js` | Cuts the code on the page out of the source files, at build time |
+
+To show another piece of code on the page, mark it with `// #region name` and `// #endregion`, and
+add its name to a `<Part>`.
+
+`npm test` runs the tests, and `npm run build` makes a production build in `dist/`. Every push to
+`master` publishes the demo page.
+
+The published demo page counts visits with PostHog, without cookies. The app's own code has no
+tracking, so a copy that you run sends us no visit data.
 
 ## License
 
-MIT License - see LICENSE file for details
+MIT. See [LICENSE](LICENSE).
