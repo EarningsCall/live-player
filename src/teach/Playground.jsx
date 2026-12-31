@@ -25,8 +25,8 @@ const forwardConsole = () => {
 
 const toPage = (program) => {
   const imports = { './liveTranscript.js': `data:text/javascript,${encodeURIComponent(liveTranscript)}` }
-  // Inside a page, this text would end the script early.
-  const safe = program.replaceAll('</script', '<\\/script')
+  // Inside a page, this text would end the script early, in capitals too.
+  const safe = program.replace(/<\/(script)/gi, '<\\/$1')
   return `<script type="importmap">${JSON.stringify({ imports })}</script>`
     + `<script>(${forwardConsole})()</script><script type="module">${safe}</script>`
 }

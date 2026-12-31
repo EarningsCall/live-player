@@ -76,7 +76,8 @@ export function followLiveTranscript(links, onChange) {
     offline = false
     unavailable = false
     // A slow answer can arrive after a newer one. Its segments are still good, but its names are old.
-    const isLate = number < newest
+    // If it says that the call is over, its names are the final ones.
+    const isLate = number < newest && !isOver(message)
     newest = Math.max(newest, number)
     transcript = addMessage(transcript, isLate ? { ...message, speakers: transcript.speakers } : message)
     report()

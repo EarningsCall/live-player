@@ -11,7 +11,8 @@ let rows = []
 let nextId = 1
 let connectionIsDown = false
 let restoreTimer
-let lastSpeakers = {} // { token, names }
+let lastSpeakers = {} // { token, names, number }
+let count = 0 // numbers the polls and the pushes, in the order they were sent
 const openSockets = new Set()
 const listeners = new Set()
 
@@ -75,17 +76,19 @@ const describeAnswer = ({ url, headers }, status, body) => {
 }
 
 /** Polls and the WebSocket send the same messages. Give a row to a new name, and to the end. */
-const addChanges = (token, message) => {
+const addChanges = (token, message, number) => {
   const names = message.speakers ?? {}
-  const before = lastSpeakers.token === token ? lastSpeakers.names : null
-  lastSpeakers = { token, names }
-  if (before) {
-    Object.entries(names).forEach(([number, { name }]) => {
-      const old = before[number]?.name ?? `Speaker ${number}`
-      if (old !== name) addCall({ part: 'Speakers', title: `speakers["${number}"].name`, summary: `${old} is now ${name}` })
+  const over = message.status === 'ended' || message.status === 'failed'
+  const before = lastSpeakers.token === token ? lastSpeakers : null
+  // A slow poll can finish after a newer push, with older names. The names at the end are final.
+  if (!before || number > before.number || over) {
+    lastSpeakers = { token, names, number }
+    Object.entries(before ? names : {}).forEach(([speaker, { name }]) => {
+      const old = before.names[speaker]?.name ?? `Speaker ${speaker}`
+      if (old !== name) addCall({ part: 'Speakers', title: `speakers["${speaker}"].name`, summary: `${old} is now ${name}` })
     })
   }
-  if (message.status === 'ended' || message.status === 'failed') {
+  if (over) {
     addCall({ part: 'Transcript', title: `"status": "${message.status}"`, summary: 'polling stops', group: 'over' })
   }
 }
@@ -104,6 +107,8 @@ export function recordCalls(target = globalThis) {
       failed('no connection')
       throw new TypeError('The connection was dropped with the button on this page')
     }
+    count += 1
+    const number = count
     let response
     try {
       response = await realFetch.call(target, url, options)
@@ -117,7 +122,7 @@ export function recordCalls(target = globalThis) {
     response.clone().json().catch(() => null).then((body) => {
       const { status, ok } = response
       addCall({ ...describeAnswer(request, status, body), request, status, ok, response: { status, headers, body } })
-      if (body?.segments) addChanges(new URL(url).pathname.split('/').pop(), body)
+      if (body?.segments) addChanges(new URL(url).pathname.split('/').pop(), body, number)
     })
     return response
   }
@@ -144,7 +149,10 @@ export function recordCalls(target = globalThis) {
           response: { body },
           group: pushed ? 'pushed' : undefined,
         })
-        if (pushed) addChanges(this.token, body)
+        if (pushed) {
+          count += 1
+          addChanges(this.token, body, count)
+        }
       })
       if (connectionIsDown) this.close()
     }

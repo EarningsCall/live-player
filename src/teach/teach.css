@@ -403,4 +403,10 @@
   .tour {
     bottom: 4.5rem;
   }
+
+  /* The open log fills the bottom, and the tour points at what is in it. */
+  .app:has(.log.open) .tour {
+    top: 1rem;
+    bottom: auto;
+  }
 }

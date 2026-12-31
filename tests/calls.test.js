@@ -79,6 +79,28 @@ test('a new name and the end of the call get a row', async () => {
   assert.deepEqual(summaries.slice(1), ['speakers["3"].name: Speaker 3 is now Tim Cook', '"status": "ended": polling stops'])
 })
 
+test('a slow poll does not make an old name look new', async () => {
+  const token = 'another-call-1234'
+  const named = (name) => ({ status: 'active', next_cursor: 1, segments: words(1), speakers: { 3: { name } } })
+  let finish
+  page = {
+    fetch: () => new Promise((resolve) => { finish = (body) => resolve(new Response(JSON.stringify(body))) }),
+    WebSocket: FakeSocket,
+  }
+  recordCalls(page)
+  const socket = new page.WebSocket('wss://earningscall.biz/websocket')
+  socket.send(JSON.stringify({ op: 'subscribe', token }))
+  socket.receive(named('Speaker three'))
+
+  const poll = get(`https://earningscall.biz/a3/live-transcript/${token}?cursor=0`)
+  socket.receive(named('Tim Cook'))
+  finish(named('Speaker three')) // asked before the push, and answered after it
+  await poll
+  socket.receive(named('Tim Cook'))
+  const changes = getCalls().filter(({ part }) => part === 'Speakers').map(({ summary }) => summary)
+  assert.deepEqual(changes, ['Speaker three is now Tim Cook'])
+})
+
 test('dropping the connection fails the polls and closes the socket, for a while', async () => {
   mock.timers.enable({ apis: ['setTimeout'] })
   const socket = new page.WebSocket('wss://earningscall.biz/websocket')

@@ -6,6 +6,7 @@ const STEPS = [
     text: 'This list is the answer to one request, GET /v4/live. Each call in it has the links to its audio and its transcript.',
   },
   {
+    openLog: true,
     target: '[data-part="API calls"]',
     text: 'Every request that this page sends to the API appears here. Click a row to see what was sent and what came back.',
   },

@@ -69,7 +69,7 @@ export default function TranscriptPanel({ event, heardRef }) {
               <h2>Live transcript</h2>
               {links.experimental && <ExperimentalBadge note={links.note} />}
             </div>
-            <span className={`connection ${connection}`}>
+            <span className={`connection ${connection}`} role="status">
               {STATUS_TEXT[transcript.status] ?? CONNECTION_TEXT[connection]}
             </span>
           </div>

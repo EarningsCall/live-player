@@ -43,7 +43,7 @@ beforeEach(() => {
     return { ok: server.httpStatus === 200, status: server.httpStatus, json: async () => body }
   }
 })
-afterEach(() => mock.timers.reset())
+afterEach(() => { mock.timers.reset(); mock.restoreAll() })
 
 const follow = () => {
   const seen = {}
@@ -139,6 +139,20 @@ test('a slow answer does not bring back older names', async () => {
   seen.stop()
 })
 
+test('a slow answer that ends the call has the final names', async () => {
+  let answer
+  globalThis.fetch = () => new Promise((resolve) => {
+    answer = (...options) => resolve({ ok: true, status: 200, json: async () => message(...options) })
+  })
+  const seen = follow()
+  sockets[0].receive(message([segment(0)], { speakers: { 1: { name: 'Speaker one' } } }))
+  // Asked before the push, but the server answered after it: nothing comes after "ended".
+  answer([segment(0)], { status: 'ended', speakers: { 1: { name: 'Tim Cook' } } })
+  await settle()
+  assert.equal(seen.transcript.status, 'ended')
+  assert.equal(seen.transcript.speakers[1].name, 'Tim Cook')
+})
+
 test('keeps polling when the server says it will not push', async () => {
   const seen = follow()
   await settle()
@@ -226,10 +240,25 @@ test('says so at once when a transcript it was following is gone, and connects l
 })
 
 test('a poll cannot wait for an answer forever', async () => {
-  let signal
-  globalThis.fetch = (_, options) => { signal = options.signal; return new Promise(() => {}) }
+  // The real AbortSignal.timeout has its own clock. This one runs on the clock of the test.
+  mock.method(AbortSignal, 'timeout', (milliseconds) => {
+    const controller = new AbortController()
+    setTimeout(() => controller.abort(new DOMException('Too slow', 'TimeoutError')), milliseconds)
+    return controller.signal
+  })
+  mock.method(console, 'warn', () => {})
+  let polls = 0
+  globalThis.fetch = (_, { signal }) => {
+    polls += 1
+    return new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason)) })
+  }
   const seen = follow()
-  assert.ok(signal instanceof AbortSignal)
+  await wait(9_999)
+  assert.deepEqual([polls, seen.connection], [1, undefined]) // still waiting
+  await wait(1)
+  assert.equal(seen.connection, 'offline')
+  await wait(3_000)
+  assert.equal(polls, 2)
   seen.stop()
 })
 
