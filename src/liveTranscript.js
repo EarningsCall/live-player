@@ -2,7 +2,7 @@
 //
 //   const stop = followLiveTranscript(event.live_transcript, (transcript) => render(transcript))
 //
-// `event` is one of the events that GET https://api.earningscall.dev/live returns.
+// `event` is one of the events that GET https://api.earningscall.dev/v4/live returns.
 //
 // New text arrives about every 6 seconds. There are two ways to get it, and this uses both:
 //   - Polling: GET poll_url?cursor=N returns everything from segment N on. It always works.
@@ -12,6 +12,10 @@
 const POLL_MS = 3_000
 const POLL_WHILE_PUSHING_MS = 15_000
 const RECONNECT_MS = 5_000
+const POLL_TIMEOUT_MS = 10_000
+// A call can have links and still never have a transcript. After this long without one, ask less often.
+const NO_TRANSCRIPT_AFTER_MS = 180_000
+const UNAVAILABLE_RETRY_MS = 30_000
 
 export const EMPTY_TRANSCRIPT = {
   status: 'waiting', // then 'active', and 'ended' or 'failed' when the call is over
@@ -47,22 +51,30 @@ export function nextCursor(transcript) {
 }
 
 /**
- * Calls `onChange(transcript, connection)` whenever something changes. `connection` is 'push',
- * 'polling' or 'offline'. Returns a function that stops everything.
+ * Calls `onChange(transcript, connection)` after every answer from the server. `transcript` is
+ * everything said so far, not only what is new, and sometimes nothing is new.
+ *
+ * `connection` is 'push', 'polling', 'offline' (we cannot reach the server) or 'unavailable' (the
+ * server has no transcript for this call). Returns a function that stops everything.
  */
 export function followLiveTranscript(links, onChange) {
   let transcript = EMPTY_TRANSCRIPT
   let pushing = false
   let offline = false
+  let unavailable = false
   let stopped = false
+  const startedAt = Date.now()
   let socket
   let pollTimer
   let reconnectTimer
 
-  const report = () => onChange(transcript, offline ? 'offline' : pushing ? 'push' : 'polling')
+  const report = () => {
+    onChange(transcript, offline ? 'offline' : unavailable ? 'unavailable' : pushing ? 'push' : 'polling')
+  }
 
   const receive = (message) => {
     offline = false
+    unavailable = false
     transcript = addMessage(transcript, message)
     report()
   }
@@ -74,14 +86,21 @@ export function followLiveTranscript(links, onChange) {
 
   const poll = async () => {
     try {
-      const response = await fetch(`${links.poll_url}?cursor=${nextCursor(transcript)}`)
-      // 404 means the call is connected but nobody has spoken yet.
+      const response = await fetch(`${links.poll_url}?cursor=${nextCursor(transcript)}`, {
+        signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
+      })
+      // 404 means that there is no transcript. Before the first words that is normal. Later it means
+      // that this call has none, or that the one we were following is gone.
       if (!response.ok && response.status !== 404) throw new Error(`HTTP ${response.status}`)
       const message = response.ok ? await response.json() : null
       if (stopped) return
       offline = false
-      if (message) receive(message)
-      else report()
+      if (message) {
+        receive(message)
+      } else {
+        unavailable = transcript.segments.length > 0 || Date.now() - startedAt > NO_TRANSCRIPT_AFTER_MS
+        report()
+      }
       // Stop only when a poll itself says that the call is over: that answer has every segment we
       // were missing. An older answer can arrive after the WebSocket has already said so.
       if (message && isOver(message)) return stop()
@@ -92,7 +111,7 @@ export function followLiveTranscript(links, onChange) {
       report()
     }
     const pushIsEnough = pushing && !offline && !isOver(transcript)
-    pollIn(pushIsEnough ? POLL_WHILE_PUSHING_MS : POLL_MS)
+    pollIn(unavailable ? UNAVAILABLE_RETRY_MS : pushIsEnough ? POLL_WHILE_PUSHING_MS : POLL_MS)
   }
 
   const connect = () => {
@@ -118,7 +137,7 @@ export function followLiveTranscript(links, onChange) {
       if (stopped) return
       pushing = false
       pollIn(0)
-      reconnectTimer = setTimeout(connect, RECONNECT_MS)
+      reconnectTimer = setTimeout(connect, unavailable ? UNAVAILABLE_RETRY_MS : RECONNECT_MS)
     }
   }
 

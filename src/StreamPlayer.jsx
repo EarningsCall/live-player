@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Hls from 'hls.js'
 
+const RETRY_MS = 3_000
 const STATUS_TEXT = { connecting: 'Connecting', connected: 'Connected', error: 'Error' }
 
 /** Plays the call's audio, and tells the transcript which moment of the call is being heard. */
@@ -24,16 +25,22 @@ export default function StreamPlayer({ event, heardRef }) {
       setStatus('error')
       setError(message)
     }
+    let retryTimer
     setStatus('connecting')
     setError(null)
 
     if (!Hls.isSupported()) {
       // Older iPhones play the stream themselves, but don't say which moment is being heard.
-      const onError = () => failed('Could not load the audio')
-      audio.src = streamUrl
+      const load = () => { audio.src = streamUrl }
+      const onError = () => {
+        failed('Could not load the audio. Trying again...')
+        retryTimer = setTimeout(load, RETRY_MS)
+      }
+      load()
       audio.addEventListener('loadedmetadata', connected)
       audio.addEventListener('error', onError)
       return () => {
+        clearTimeout(retryTimer)
         audio.removeEventListener('loadedmetadata', connected)
         audio.removeEventListener('error', onError)
         audio.removeAttribute('src')
@@ -51,7 +58,9 @@ export default function StreamPlayer({ event, heardRef }) {
     hls.on(Hls.Events.ERROR, (_, data) => {
       if (!data.fatal) return
       failed(`${data.type}: ${data.details}`)
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad()
+      // startLoad() does nothing until the playlist has been loaded once.
+      if (hls.levels.length === 0) retryTimer = setTimeout(() => hls.loadSource(streamUrl), RETRY_MS)
+      else if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad()
       else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError()
       else hls.destroy()
     })
@@ -65,6 +74,7 @@ export default function StreamPlayer({ event, heardRef }) {
       return null
     }
     return () => {
+      clearTimeout(retryTimer)
       heardRef.current = () => null
       hls.destroy()
     }

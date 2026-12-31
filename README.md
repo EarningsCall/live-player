@@ -31,15 +31,20 @@ Copy [`src/liveTranscript.js`](src/liveTranscript.js). It has no dependencies.
 ```js
 import { followLiveTranscript } from './liveTranscript.js'
 
-const response = await fetch('https://api.earningscall.dev/live', { headers: { 'x-api-key': API_KEY } })
+const response = await fetch('https://api.earningscall.dev/v4/live', { headers: { 'x-api-key': API_KEY } })
 const { events } = await response.json()
-const event = events.find((candidate) => candidate.live_transcript) // null when a call has no transcript
-if (!event) throw new Error('No call with a transcript is live now')
+const event = events.find((candidate) => candidate.live_transcript)
+if (!event) throw new Error('No call is live now')
 
+const printed = new Set()
 const stop = followLiveTranscript(event.live_transcript, (transcript) => {
-  for (const { words } of transcript.segments) {
+  // `transcript` is everything said so far, so print only the segments that are new.
+  for (const { segment_index, words } of transcript.segments) {
+    if (printed.has(segment_index)) continue
+    printed.add(segment_index)
     for (const word of words) {
-      const name = transcript.speakers[word.speaker]?.name ?? `Speaker ${word.speaker}`
+      const name = transcript.speakers[word.speaker]?.name
+        ?? (word.speaker ? `Speaker ${word.speaker}` : 'Unknown speaker')
       console.log(name, word.w)
     }
   }
@@ -56,7 +61,7 @@ need no key.
 
 ### 1. Find a live call
 
-`GET https://api.earningscall.dev/live` lists the calls that are live now. Each one has these links:
+`GET https://api.earningscall.dev/v4/live` lists the calls that are live now. Each one has these links:
 
 ```json
 {
@@ -97,7 +102,12 @@ The text comes in segments of 6 seconds. `GET {poll_url}?cursor=0` returns every
 | `words[].start`, `words[].end` | Seconds from the start of the stream |
 | `words[].speaker` | The number of the person who said the word. It is left out when it is not known. |
 
-A `404` means that nobody has spoken yet. Try again after a few seconds.
+A `404` means that there is no transcript:
+
+- **At the start of a call** that is normal. Nobody has spoken yet, so try again after a few seconds.
+- **If it lasts for minutes,** the call may never have one. Some calls have these links and only audio.
+- **After you have received text,** the transcript is gone. This happens when a call is recorded
+  again: `/live` then has new links for it.
 
 **Names come from software that listens to the call, and it makes mistakes.** A person is "Speaker 3"
 until the call makes clear who they are, usually when somebody introduces them. A name can also

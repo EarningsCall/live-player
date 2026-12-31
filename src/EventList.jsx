@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-const API_URL = 'https://api.earningscall.dev/live'
+const API_URL = 'https://api.earningscall.dev/v4/live'
 
 /** The calls to choose from: the demo call, or the ones that are live now for this API key. */
 export default function EventList({ demoEvent, apiKey, onSelectEvent }) {

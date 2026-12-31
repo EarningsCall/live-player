@@ -11,6 +11,7 @@ const CONNECTION_TEXT = {
   push: 'Live over WebSocket',
   polling: 'Live, polling every 3 seconds',
   offline: 'Connection lost. Trying again...',
+  unavailable: 'No transcript available',
 }
 const STATUS_TEXT = { ended: 'The call has ended', failed: 'The live transcript stopped early' }
 
@@ -61,7 +62,13 @@ export default function TranscriptPanel({ event, demo, heardRef }) {
           </span>
         </div>
         <div className="transcript-text" ref={scroller} onScroll={onScroll} tabIndex={0}>
-          {blocks.length === 0 && <p className="waiting">Waiting for the first words...</p>}
+          {blocks.length === 0 && (
+            <p className="waiting">
+              {connection === 'unavailable'
+                ? 'This call may have no transcript. You can still listen to it.'
+                : 'Waiting for the first words...'}
+            </p>
+          )}
           {blocks.map((block) => {
             const start = block.words[0].start
             const end = block.words[block.words.length - 1].end
@@ -71,7 +78,8 @@ export default function TranscriptPanel({ event, demo, heardRef }) {
               <Block
                 key={start}
                 words={block.words}
-                speaker={block.startsTurn ? block.speaker : undefined}
+                speaker={block.speaker}
+                startsTurn={block.startsTurn}
                 name={transcript.speakers[block.speaker]?.name}
                 title={transcript.speakers[block.speaker]?.title}
                 progress={progress}
@@ -86,16 +94,13 @@ export default function TranscriptPanel({ event, demo, heardRef }) {
 
       <aside className="side">
         <Speakers transcript={transcript} />
-        <details className="message">
-          <summary>Last message from the API</summary>
-          <pre>{JSON.stringify(transcript.lastMessage, null, 2)}</pre>
-        </details>
+        <LastMessage message={transcript.lastMessage} />
       </aside>
     </div>
   )
 }
 
-const Block = memo(function Block({ words, speaker, name, title, progress }) {
+const Block = memo(function Block({ words, speaker, startsTurn, name, title, progress }) {
   const text = typeof progress === 'number'
     ? words.map((word, index) => (
       <span key={index} className={progress < word.start ? 'ahead' : progress < word.end ? 'now' : undefined}>
@@ -106,9 +111,9 @@ const Block = memo(function Block({ words, speaker, name, title, progress }) {
 
   return (
     <div className="block">
-      {speaker !== undefined && (
-        <p className="speaker" style={{ color: colorOf(speaker) }}>
-          {name ?? `Speaker ${speaker}`}
+      {startsTurn && (
+        <p className="speaker" style={speaker && { color: colorOf(speaker) }}>
+          {name ?? (speaker ? `Speaker ${speaker}` : 'Unknown speaker')}
           {title && <span className="speaker-title">{title}</span>}
         </p>
       )}
@@ -117,6 +122,17 @@ const Block = memo(function Block({ words, speaker, name, title, progress }) {
         {text}
       </p>
     </div>
+  )
+})
+
+// The first message to someone who joins late holds the whole call, so write it out only when asked.
+const LastMessage = memo(function LastMessage({ message }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details className="message" onToggle={({ currentTarget }) => setOpen(currentTarget.open)}>
+      <summary>Last message from the API</summary>
+      {open && <pre>{JSON.stringify(message, null, 2)}</pre>}
+    </details>
   )
 })
 

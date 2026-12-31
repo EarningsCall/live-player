@@ -35,7 +35,7 @@ const wait = async (milliseconds) => { mock.timers.tick(milliseconds); await set
 beforeEach(() => {
   sockets = []
   server = { segments: [], status: 'active', httpStatus: 200, cursors: [] }
-  mock.timers.enable({ apis: ['setTimeout'] })
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   globalThis.WebSocket = FakeSocket
   globalThis.fetch = async (url) => {
     const cursor = Number(new URL(url).searchParams.get('cursor'))
@@ -151,6 +151,55 @@ test('waits when nobody has spoken yet, and recovers when the network comes back
   seen.stop()
 })
 
+// Ticks in small steps, so that every answer arrives before the next timer runs.
+const waitLong = async (milliseconds) => {
+  for (let passed = 0; passed < milliseconds; passed += 1_000) await wait(1_000)
+}
+
+test('says so when a call never gets a transcript, and then asks less often', async () => {
+  server.httpStatus = 404
+  const seen = follow()
+  await settle()
+  await waitLong(170_000)
+  assert.equal(seen.connection, 'polling')
+  await waitLong(20_000)
+  assert.equal(seen.connection, 'unavailable')
+  const polls = server.cursors.length
+  await waitLong(60_000)
+  assert.equal(server.cursors.length - polls, 2)
+
+  server.httpStatus = 200
+  server.segments = [segment(0)]
+  await waitLong(30_000)
+  assert.equal(seen.connection, 'polling')
+  assert.deepEqual(indexes(seen.transcript), [0])
+  seen.stop()
+})
+
+test('says so at once when a transcript it was following is gone, and connects less often', async () => {
+  server.segments = [segment(0)]
+  const seen = follow()
+  await settle()
+  server.httpStatus = 404
+  await wait(3_000)
+  assert.equal(seen.connection, 'unavailable')
+  assert.deepEqual(indexes(seen.transcript), [0])
+  sockets[0].receive({ status: 'error', message: 'Unknown token' })
+  await waitLong(29_000)
+  assert.equal(sockets.length, 1)
+  await waitLong(1_000)
+  assert.equal(sockets.length, 2)
+  seen.stop()
+})
+
+test('a poll cannot wait for an answer forever', async () => {
+  let signal
+  globalThis.fetch = (_, options) => { signal = options.signal; return new Promise(() => {}) }
+  const seen = follow()
+  assert.ok(signal instanceof AbortSignal)
+  seen.stop()
+})
+
 test('says so when the network goes away, even with an open socket', async () => {
   const seen = follow()
   await settle()
@@ -223,6 +272,12 @@ test('paragraphs change with the speaker, and at a sentence end when long', () =
   const long = Array(80).fill('word').join(' ')
   const blocks = toBlocks([segment(0, 'Hi there.', 1), segment(1, `${long} end.`, 2), segment(2, 'More.', 2)])
   assert.deepEqual(blocks.map((b) => [b.speaker, b.startsTurn, b.words.length]), [[1, true, 2], [2, true, 81], [2, false, 1]])
+})
+
+test('words without a speaker start a turn of their own', () => {
+  const unlabeled = { segment_index: 1, words: [{ w: 'Why?', start: 6, end: 7 }] }
+  const blocks = toBlocks([segment(0, 'We grew.', 1), unlabeled])
+  assert.deepEqual(blocks.map((b) => [b.speaker, b.startsTurn]), [[1, true], [undefined, true]])
 })
 
 test('times read as minutes, then hours', () => {
