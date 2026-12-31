@@ -38,6 +38,13 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Here and not in the app, so that people who copy the app don't copy our tracking.
+      - name: Count visits to the published page
+        run: |
+          cp .github/pages/count-visits.js dist/
+          sed -i 's|</head>|<script type="module" src="/live-player/count-visits.js"></script></head>|' dist/index.html
+          grep -q count-visits.js dist/index.html
+
       - name: Setup Pages
         if: github.event_name == 'push'
         uses: actions/configure-pages@v6

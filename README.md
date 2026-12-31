@@ -165,6 +165,9 @@ the middle.
 `npm test` runs the tests, and `npm run build` makes a production build in `dist/`. Every push to
 `master` publishes the demo page.
 
+The published demo page counts visits with PostHog, without cookies. The app's own code has no
+tracking, so a copy that you run sends us no visit data.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
