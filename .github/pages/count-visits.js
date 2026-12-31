@@ -43,6 +43,9 @@ function send(event, properties) {
 // Not PostHog's own "$pageview", so that these visits stay apart from our website's.
 send('live_player_opened', { $referrer: document.referrer || '$direct' })
 
+// The text of the button that is pressed. A live call needs an API key that works.
+const MODES = { 'Demo call': 'demo', 'Live calls': 'live' }
+
 // Once for each call that is opened, when its sound starts. Pause and Play don't count again.
 const counted = new WeakSet()
 document.addEventListener(
@@ -50,13 +53,18 @@ document.addEventListener(
   ({ target }) => {
     if (counted.has(target)) return
     counted.add(target)
-    // "Demo call" or "Live calls". A live call needs an API key that works.
-    const mode = document.querySelector('.modes [aria-pressed="true"]')?.textContent
-    send('live_player_call_played', { mode })
+    const button = document.querySelector('.modes [aria-pressed="true"]')
+    // "unknown" shows up in PostHog if somebody renames a button and forgets this file.
+    send('live_player_call_played', { mode: MODES[button?.textContent] ?? 'unknown' })
   },
   true, // Media events don't bubble.
 )
 
-document.addEventListener('click', ({ target }) => {
+const countCodeLink = ({ target }) => {
   if (target.closest('a[href^="https://github.com/EarningsCall/live-player"]')) send('live_player_code_opened')
+}
+document.addEventListener('click', countCodeLink)
+// The middle button opens a link in a new tab. Browsers don't call that a click.
+document.addEventListener('auxclick', (event) => {
+  if (event.button === 1) countCodeLink(event)
 })
