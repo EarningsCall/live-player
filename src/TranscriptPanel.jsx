@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { followDemoTranscript } from './demo'
 import { EMPTY_TRANSCRIPT, followLiveTranscript } from './liveTranscript'
 import { formatTime, toBlocks } from './blocks'
+import ExperimentalBadge from './ExperimentalBadge'
 
 const COLORS = ['#60a5fa', '#34d399', '#fbbf24', '#f472b6', '#a78bfa', '#fb923c', '#22d3ee', '#a3e635']
 const colorOf = (speaker) => COLORS[(speaker - 1) % COLORS.length]
@@ -56,7 +57,10 @@ export default function TranscriptPanel({ event, demo, heardRef }) {
     <div className="call">
       <section className="transcript" aria-label="Live transcript">
         <div className="transcript-header">
-          <h2>Live transcript</h2>
+          <div className="transcript-title">
+            <h2>Live transcript</h2>
+            {(demo || links.experimental) && <ExperimentalBadge note={links?.note} />}
+          </div>
           <span className={`connection ${connection}`}>
             {STATUS_TEXT[transcript.status] ?? CONNECTION_TEXT[connection]}
           </span>
