@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, mock, test } from 'node:test'
 import { clearCalls, dropConnection, getCalls, isConnectionDown, recordCalls, shortUrl, toCurl } from '../src/teach/calls.js'
 
-const LIVE = 'https://api.earningscall.dev/v4/live'
+const LIVE = 'https://api.earningscall.dev/live'
 const POLL = 'https://earningscall.biz/a3/live-transcript/abcdefghijklmnop'
 const words = (count, from = 0) => Array.from({ length: count }, (_, i) => ({ segment_index: from + i, words: [] }))
 

@@ -2,7 +2,7 @@ import { followLiveTranscript } from '../src/liveTranscript.js'
 
 const API_KEY = 'demo' // works at any time, with one call that is always live
 
-const response = await fetch('https://api.earningscall.dev/v4/live', { headers: { 'x-api-key': API_KEY } })
+const response = await fetch('https://api.earningscall.dev/live', { headers: { 'x-api-key': API_KEY } })
 const { events } = await response.json()
 const event = events.find((candidate) => candidate.live_transcript)
 if (!event) throw new Error('No call is live now')

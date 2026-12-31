@@ -82,7 +82,7 @@ function App() {
                 ) : (
                   <Part
                     name="API key"
-                    says={<>sent as <code>x-api-key</code>. In your product, call <code>/v4/live</code> from your server.</>}
+                    says={<>sent as <code>x-api-key</code>. In your product, call <code>/live</code> from your server.</>}
                     code={[['Your server', 'server']]}
                   >
                     <form className="notice key-form" onSubmit={submitKey}>
@@ -90,9 +90,10 @@ function App() {
                       <input
                         id="key"
                         name="key"
-                        type="password"
+                        defaultValue={apiKey}
                         autoComplete="off"
-                        placeholder={apiKey && 'Using the key that you entered'}
+                        autoCapitalize="none"
+                        spellCheck={false}
                         required
                       />
                       <button type="submit">Show live calls</button>
@@ -103,7 +104,7 @@ function App() {
                   </Part>
                 )}
                 {(demo || apiKey) && (
-                  <Part name="Calls" says={<><code>GET /v4/live</code></>} code={[['List the calls', 'list-calls']]}>
+                  <Part name="Calls" says={<><code>GET /live</code></>} code={[['List the calls', 'list-calls']]}>
                     <EventList
                       key={demo ? 'demo' : apiKey}
                       demo={demo}

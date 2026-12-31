@@ -42,7 +42,7 @@ import { followLiveTranscript } from './liveTranscript.js'
 
 const API_KEY = 'demo' // works at any time, with one call that is always live
 
-const response = await fetch('https://api.earningscall.dev/v4/live', { headers: { 'x-api-key': API_KEY } })
+const response = await fetch('https://api.earningscall.dev/live', { headers: { 'x-api-key': API_KEY } })
 const { events } = await response.json()
 const event = events.find((candidate) => candidate.live_transcript)
 if (!event) throw new Error('No call is live now')
@@ -78,7 +78,7 @@ your server call `/live`, and send only the links to the browser. The links need
 
 ### 1. Find a live call
 
-`GET https://api.earningscall.dev/v4/live` lists the calls that are live now. Each one has these links:
+`GET https://api.earningscall.dev/live` lists the calls that are live now. Each one has these links:
 
 ```json
 {

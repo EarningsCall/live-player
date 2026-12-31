@@ -11,7 +11,7 @@ test('the example program prints each speaker on a new line, and everything in o
     { segment_index: 0, words: [word('Your', 1), word('host.', 1), word('Good', 2), word('day.', 2), word('Hm.', null)] },
     { segment_index: 1, words: [] },
   ]
-  mock.method(globalThis, 'fetch', async (url) => Response.json(url.endsWith('/v4/live')
+  mock.method(globalThis, 'fetch', async (url) => Response.json(url.endsWith('/live')
     ? { events: [{ live_transcript: { token: 'T', poll_url: 'https://earningscall.biz/T', websocket_url: 'wss://earningscall.biz/websocket' } }] }
     : { status: 'active', speakers: { 2: { name: 'Ann Lee' } }, segments }))
   const lines = []

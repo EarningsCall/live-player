@@ -2,7 +2,7 @@
 //
 //   const stop = followLiveTranscript(event.live_transcript, (transcript) => render(transcript))
 //
-// `event` is one of the events that GET https://api.earningscall.dev/v4/live returns.
+// `event` is one of the events that GET https://api.earningscall.dev/live returns.
 //
 // New text arrives about every 6 seconds. There are two ways to get it, and this uses both:
 //   - Polling: GET poll_url?cursor=N returns everything from segment N on. It always works.

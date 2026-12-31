@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 const STEPS = [
   {
     target: '[data-part="Calls"]',
-    text: 'This list is the answer to one request, GET /v4/live. Each call in it has the links to its audio and its transcript.',
+    text: 'This list is the answer to one request, GET /live. Each call in it has the links to its audio and its transcript.',
   },
   {
     openLog: true,

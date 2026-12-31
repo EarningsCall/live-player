@@ -25,7 +25,7 @@ test('the server example adds the key, and passes the answer on', async () => {
   const response = await realFetch(`${address}/live-calls`)
   assert.equal(response.status, 401)
   assert.deepEqual(await response.json(), { error: 'Invalid API Key' })
-  assert.deepEqual(sent, { url: 'https://api.earningscall.dev/v4/live', options: { headers: { 'x-api-key': 'SECRET' } } })
+  assert.deepEqual(sent, { url: 'https://api.earningscall.dev/live', options: { headers: { 'x-api-key': 'SECRET' } } })
   assert.equal((await realFetch(`${address}/other`)).status, 404)
 
   // Without a connection to the API, it says so and stays up.

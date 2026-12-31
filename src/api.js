@@ -1,4 +1,4 @@
-const LIVE_CALLS_URL = 'https://api.earningscall.dev/v4/live'
+const LIVE_CALLS_URL = 'https://api.earningscall.dev/live'
 
 // #region list-calls
 /** The calls that are live now. The key `demo` always gets one call, which is always live. */

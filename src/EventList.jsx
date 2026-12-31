@@ -100,7 +100,7 @@ export default function EventList({ demo, apiKey, onSelectEvent }) {
       <div style={styles.header}>
         <h2 style={styles.title}>{demo ? 'Demo call' : 'Live calls'}</h2>
         <div style={styles.headerInfo}>
-          <Hint>Click: <code>GET /v4/live</code></Hint>
+          <Hint>Click: <code>GET /live</code></Hint>
           <button onClick={fetchEvents} style={styles.refreshButton} disabled={loading}>
             {loading ? 'Refreshing...' : 'Refresh'}
           </button>

@@ -1,7 +1,7 @@
 // Keeps your API key on your server. Run it with: EARNINGSCALL_API_KEY=... node examples/server.mjs
 import { createServer } from 'node:http'
 
-const LIVE_CALLS_URL = 'https://api.earningscall.dev/v4/live'
+const LIVE_CALLS_URL = 'https://api.earningscall.dev/live'
 const PORT = process.env.PORT ?? 3000
 
 // #region server
